@@ -5,8 +5,8 @@ unsafe extern "C" {
     pub static _stack_start: u8;
     /// Start of the heap.
     pub static mut _start_heap: u8;
-    /// Size of the heap.
-    pub static _hv_heap_size: u8;
+    /// End of the heap.
+    pub static _end_heap: u8;
     /// Top of the boot stack.
     pub static _top_b_stack: u8;
     /// Start of bss and sbss section.

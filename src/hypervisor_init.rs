@@ -1,6 +1,6 @@
 //! HS-mode level initialization.
 
-use crate::linker::{_hv_heap_size, _hypervisor_end, _hypervisor_start, _stack_start, _start_heap};
+use crate::linker::{_end_heap, _hypervisor_end, _hypervisor_start, _stack_start, _start_heap};
 use crate::target_board::BOARD;
 use crate::trap::hstrap_vector;
 use crate::{ALLOCATOR, GUEST_INITRD};
@@ -19,11 +19,36 @@ use core::arch::asm;
 
 use riscv::register::{sepc, sie, sscratch, sstatus, sstatus::FS, stvec};
 
+/// Write a string to the UART of Jupiter2 (8250, reg-shift 2) without the SBI.
+#[cfg(feature = "jupiter2")]
+fn early_uart_puts(s: &str) {
+    /// Base address of `serial@d4017000` (UART0).
+    const UART_BASE: usize = 0xd401_7000;
+    /// Transmit holding register.
+    const THR: usize = UART_BASE;
+    /// Line status register (offset 5 << 2).
+    const LSR: usize = UART_BASE + 0x14;
+    /// LSR: transmit holding register empty.
+    const LSR_THRE: u32 = 0x20;
+
+    for byte in s.bytes() {
+        unsafe {
+            while core::ptr::read_volatile(LSR as *const u32) & LSR_THRE == 0 {}
+            core::ptr::write_volatile(THR as *mut u32, u32::from(byte));
+        }
+    }
+}
+
 /// Entry point to HS-mode.
 #[inline(never)]
 pub extern "C" fn hstart(hart_id: usize, dtb_addr: usize) -> ! {
     use hikami_core::h_extension::csrs::{henvcfg, hstateen0};
     use hikami_core::isa::has_extension;
+
+    // TODO: remove after bring-up. Write to the UART directly to tell whether hikami
+    // gets control even when the SBI console prints nothing.
+    #[cfg(feature = "jupiter2")]
+    early_uart_puts("hikami: entered hstart\r\n");
 
     crate::println!("welcome to hikami");
     crate::println!(
@@ -52,7 +77,9 @@ pub extern "C" fn hstart(hart_id: usize, dtb_addr: usize) -> ! {
         // Initialize global allocator
         ALLOCATOR.lock().init(
             core::ptr::addr_of_mut!(_start_heap),
-            core::ptr::addr_of!(_hv_heap_size) as usize,
+            // `_hv_heap_size` is an absolute symbol, and PC-relative addressing cannot reach it
+            // when hikami is linked more than 2 GiB away from address 0 (e.g. Jupiter2).
+            core::ptr::addr_of!(_end_heap) as usize - core::ptr::addr_of!(_start_heap) as usize,
         );
     }
 
