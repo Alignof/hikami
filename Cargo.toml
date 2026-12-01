@@ -44,6 +44,8 @@ iommu = ["hikami_core/iommu"]
 qemu = []
 # target Milk-V Megrez
 megrez = []
+# target Milk-V Jupiter2
+jupiter2 = []
 # default on
 default = ["enable_extension"]
 # for `extension_manager`

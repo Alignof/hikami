@@ -13,7 +13,7 @@ fn main() {
 
     // --- Device Tree Compilation ---
     let guest_image_dir = PathBuf::from("guest_image");
-    let target_dirs = ["qemu", "megrez"];
+    let target_dirs = ["qemu", "megrez", "jupiter2"];
 
     for target_dir_name in target_dirs {
         let target_path = guest_image_dir.join(target_dir_name);
@@ -59,6 +59,8 @@ fn main() {
         "qemu"
     } else if env::var_os("CARGO_FEATURE_MEGREZ").is_some() {
         "megrez"
+    } else if env::var_os("CARGO_FEATURE_JUPITER2").is_some() {
+        "jupiter2"
     } else {
         // `target_board` reports the missing board feature.
         return;
