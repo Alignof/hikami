@@ -7,11 +7,9 @@ use sbi_rt::Physical;
 struct Writer;
 impl core::fmt::Write for Writer {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        sbi_rt::console_write(Physical::new(
-            s.len(),
-            s.as_ptr() as usize & 0xffff_ffff,
-            (s.as_ptr() as usize >> 32) & 0xffff_ffff,
-        ));
+        // On RV64, `base_addr_lo` holds the whole address and `base_addr_hi` must be 0.
+        // Splitting it into 32-bit halves makes OpenSBI reject buffers above 4 GiB.
+        sbi_rt::console_write(Physical::new(s.len(), s.as_ptr() as usize, 0));
         Ok(())
     }
 }
