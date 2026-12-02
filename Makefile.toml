@@ -16,6 +16,14 @@ HIKAMI_FEATURES = { value = "qemu,identity_map", condition = { env_not_set = [
 ] } }
 GUEST_DIR = "${CARGO_MAKE_WORKING_DIRECTORY}/target/guest"
 TEST_TIMEOUT = { value = "300", condition = { env_not_set = ["TEST_TIMEOUT"] } }
+JUPITER2_FEATURES = { value = "jupiter2,identity_map", condition = { env_not_set = [
+  "JUPITER2_FEATURES",
+] } }
+# Vendor images (FSBL, U-Boot, OpenSBI, partition table) and the NOR backup.
+JUPITER2_PLAYGROUND = { value = "${HOME}/Research/Jupiter2_playground", condition = { env_not_set = [
+  "JUPITER2_PLAYGROUND",
+] } }
+JUPITER2_DIR = "${CARGO_MAKE_WORKING_DIRECTORY}/target/jupiter2"
 
 [tasks.guest-linux]
 description = "Build the guest Linux with Nix and place it as guest_image/qemu/vmlinux"
@@ -67,4 +75,68 @@ timeout "${TEST_TIMEOUT}" cargo run --release --features "${HIKAMI_FEATURES}" < 
 grep -q "hikami-guest: boot ok" "${log}"
 grep -q "reboot: Power down" "${log}"
 echo "hikami test: passed"
+'''
+
+# Boot flow on Jupiter2: SPL -> OpenSBI -> vendor U-Boot, which loads hikami into RAM
+# over fastboot and starts it with `booti`.
+# hikami has a Linux Image header (src/target_board/jupiter2.rs),
+# so `booti` jumps to it with a0 = hartid and a1 = fdt, the arguments hikami's _start expects.
+
+[tasks.jupiter2-build]
+description = "Build hikami for Milk-V Jupiter2"
+command = "cargo"
+args = ["build", "--release", "--features", "${JUPITER2_FEATURES}"]
+
+[tasks.jupiter2-image]
+description = "Convert hikami into a flat binary with the Linux Image header for `booti`"
+dependencies = ["jupiter2-build"]
+script_runner = "bash"
+script = '''
+set -euo pipefail
+elf=target/riscv64imac-unknown-none-elf/release/hikami
+mkdir -p "${JUPITER2_DIR}"
+riscv64-none-elf-objcopy -O binary "${elf}" "${JUPITER2_DIR}/hikami.bin"
+magic=$(dd if="${JUPITER2_DIR}/hikami.bin" bs=1 skip=56 count=4 status=none)
+[ "${magic}" = $'RSC\x05' ] || { echo "the Image header is not at the head of hikami.bin"; exit 1; }
+echo "${JUPITER2_DIR}/hikami.bin: $(stat -c %s "${JUPITER2_DIR}/hikami.bin") bytes"
+'''
+
+[tasks.jupiter2-stage]
+description = "Send hikami.bin to the fastboot of the vendor U-Boot and let U-Boot go on"
+dependencies = ["jupiter2-image"]
+script_runner = "bash"
+script = '''
+set -euo pipefail
+# Set up the U-Boot env once (stop autoboot first):
+#   => setenv hikami 'mw.l 0x140000038 0; fastboot -l 0x140000000 -s 0x20000000 usb 0; booti 0x140000000 - ${fdtcontroladdr}'
+#   => setenv bootcmd 'run hikami'
+#   => saveenv
+# U-Boot then waits for this task on every boot.
+# "fastboot continue" ends the fastboot command, so U-Boot goes on to `booti`. `mw.l` clears the magic of the Image header,
+# so `booti` refuses to run when nothing has been staged.
+# Boot Bianbu instead with `run autoboot`.
+fastboot stage "${JUPITER2_DIR}/hikami.bin"
+fastboot continue
+'''
+
+[tasks.jupiter2-restore]
+description = "Write the vendor firmware (env, OpenSBI, U-Boot) back to the SPI NOR (board in download mode)"
+script_runner = "bash"
+script = '''
+set -euo pipefail
+res="${JUPITER2_PLAYGROUND}/resources"
+# Boot the vendor FSBL and U-Boot from RAM to get a fastboot that writes the NOR.
+fastboot stage "${res}/factory/FSBL.bin"
+fastboot continue
+sleep 10
+fastboot stage "${res}/u-boot.itb"
+fastboot continue
+sleep 10
+# "flash mtd" saves an env with wrong *_offset values; "flash env" recomputes
+# them from mtdparts, so it must follow, or SPL cannot find the images.
+fastboot flash mtd "${res}/partition_4M.json"
+fastboot flash env "${JUPITER2_PLAYGROUND}/backup/mtd3-env.bin"
+fastboot flash opensbi "${res}/fw_dynamic.itb"
+fastboot flash uboot "${res}/u-boot.itb"
+fastboot reboot
 '''

@@ -56,7 +56,12 @@
         devShells.default = pkgs.mkShell {
           name = "rust environment";
           inputsFrom = [ self.devShells.${system}.test ];
-          nativeBuildInputs = [ pkgs.tokei ];
+          nativeBuildInputs = [
+            pkgs.tokei
+            # Send hikami to the fastboot of U-Boot on Milk-V Jupiter2
+            pkgs.android-tools
+            pkgs.pkgsCross.riscv64-embedded.buildPackages.binutils
+          ];
         };
       }
     );

@@ -6,6 +6,36 @@
 use hikami_core::board::Board;
 use hikami_core::memmap::GuestPhysicalAddress;
 
+// Linux Image header so that the vendor U-Boot can start hikami with `booti`, which
+// jumps to the head of the image with a0 = hartid and a1 = fdt like `_start` expects.
+// See Documentation/arch/riscv/boot-image-header.rst of Linux.
+//
+// `booti` copies the image to `gd->ram_base + text_offset`. `gd->ram_base` of the
+// vendor U-Boot is 0x1_0200_0000, so the offset places hikami at its link address
+// 0x1_6000_0000 (the head of FLASH in linker_scripts/jupiter2.x).
+core::arch::global_asm!(
+    r#"
+    .pushsection .text.image_header, "ax"
+    .option push
+    .option norvc
+    .globl _image_header
+_image_header:
+    j _start                                // code0
+    .word 0                                 // code1
+    .dword 0x5e000000                       // text_offset
+    .dword _hypervisor_end - _image_header  // image_size (whole hypervisor region)
+    .dword 0                                // flags (little endian)
+    .word 2                                 // version 0.2
+    .word 0                                 // res1
+    .dword 0                                // res2
+    .ascii "RISCV\0\0\0"                    // magic (deprecated)
+    .ascii "RSC\x05"                        // magic2
+    .word 0                                 // res3
+    .option pop
+    .popsection
+    "#
+);
+
 /// Guest kernel image
 #[unsafe(link_section = ".guest_kernel")]
 static GUEST_KERNEL: [u8; include_bytes!("../../guest_image/jupiter2/vmlinux").len()] =
@@ -60,6 +90,6 @@ pub static BOARD: Board = Board {
         &GUEST_DTB_CORE7,
     ],
     // Unused gap inside the hypervisor region, which is mapped neither as guest DRAM nor as devices.
-    guest_dtb_base: GuestPhysicalAddress(0x1_6080_0000),
+    guest_dtb_base: GuestPhysicalAddress(0x1_7080_0000),
     guest_initrd: &crate::GUEST_INITRD,
 };

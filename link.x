@@ -21,6 +21,8 @@ ASSERT(ORIGIN(RAM) >= _hypervisor_start && ORIGIN(RAM) + LENGTH(RAM) <= _hypervi
 SECTIONS
 {
     .text : {
+        /* Linux Image header for boards booted by U-Boot `booti` (empty on the others). */
+        KEEP(*(.text.image_header))
         *(.text.entry)
         . = ALIGN(4K);
         *(.text .text.*)
