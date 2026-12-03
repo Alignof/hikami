@@ -64,15 +64,16 @@ pub fn handle_illegal_inst(_input: TokenStream) -> TokenStream {
         match fault_inst.opc {
             #(#inst_arms)*
             OpcodeKind::Zicsr(_) => {
+                #[allow(unused_variables)]
                 let csr_num = fault_inst.rs2.unwrap() as u16;
                 #(#csr_arms)*
-                unimplemented!("unsupported CSRs: {csr_num:#x}");
+                // CSRs that hikami does not emulate (e.g. vector CSRs while VS is Off,
+                // which Linux enables on the first use). Let the guest handle them.
+                hs_forward_exception();
             }
+            // `hs_forward_exception` sets sepc to the trap handler of the guest.
             _ => hs_forward_exception(),
         }
-
-        let mut context = HYPERVISOR.lock().get().unwrap().guest().context;
-        context.update_sepc_by_inst(&fault_inst);
     };
 
     TokenStream::from(expanded)
@@ -120,10 +121,15 @@ fn generate_instruction_arms() -> impl Iterator<Item = proc_macro2::TokenStream>
         let global_var_ident = Ident::new(&global_var_name, Span::call_site());
 
         quote! {
-            OpcodeKind::#variant_ident(_) => unsafe { #global_var_ident.lock() }
+            OpcodeKind::#variant_ident(_) => {
+                unsafe { #global_var_ident.lock() }
                     .get_mut()
                     .unwrap()
-                    .instruction(&fault_inst),
+                    .instruction(&fault_inst);
+
+                let mut context = HYPERVISOR.lock().get().unwrap().guest().context;
+                context.update_sepc_by_inst(&fault_inst);
+            }
         }
     })
 }

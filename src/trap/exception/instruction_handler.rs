@@ -32,12 +32,12 @@ fn fault_instruction() -> usize {
 #[allow(clippy::similar_names)]
 pub fn illegal_instruction() {
     let fault_inst_value = fault_instruction();
-    let fault_inst = Instruction::try_from(fault_inst_value).unwrap_or_else(|_| {
-        panic!(
-            "decoding fault instruction failed: {fault_inst_value:#x} at {:#x}",
-            sepc::read()
-        )
-    });
+    // Instructions that hikami does not know (e.g. vector instructions while VS is Off,
+    // which Linux enables on the first use) are not emulated. Let the guest handle them.
+    let Ok(fault_inst) = Instruction::try_from(fault_inst_value) else {
+        hs_forward_exception();
+        return;
+    };
 
     // emulate the instruction
     extension_manager::handle_illegal_inst!();
