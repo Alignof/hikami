@@ -24,6 +24,13 @@ use sbi_handler::{
 #[unsafe(no_mangle)]
 #[allow(clippy::inline_always, clippy::module_name_repetitions)]
 pub extern "C" fn hs_forward_exception() {
+    /// sstatus.SPP / vsstatus.SPP: privilege the trap was taken from (1: S, 0: U).
+    const SPP: usize = 1 << 8;
+    /// sstatus.SPIE / vsstatus.SPIE
+    const SPIE: usize = 1 << 5;
+    /// sstatus.SIE / vsstatus.SIE
+    const SIE: usize = 1 << 1;
+
     unsafe {
         let mut context = HYPERVISOR.lock().get().unwrap().guest().context;
         asm!(
@@ -32,6 +39,7 @@ pub extern "C" fn hs_forward_exception() {
             "csrw vstval, {stval}",
             sepc = in(reg) context.sepc(),
             scause = in(reg) match scause::read().bits() {
+                2 => 2,  // Illegal instruction
                 20 => 1, // Instruction access fault
                 21 => 5, // Load access fault
                 23 => 7, // Store/AMO access fault
@@ -40,7 +48,17 @@ pub extern "C" fn hs_forward_exception() {
             stval = in(reg) stval::read(),
         );
 
-        context.set_sepc(vstvec::read().bits());
+        // Do what the trap entry of VS-mode does to vsstatus.
+        // The saved sstatus.SPP tells whether the guest was in VS-mode or VU-mode.
+        let mut vsstatus: usize;
+        asm!("csrr {}, vsstatus", out(reg) vsstatus);
+        let spie = if vsstatus & SIE == 0 { 0 } else { SPIE };
+        vsstatus = (vsstatus & !(SPP | SPIE | SIE)) | (context.sstatus() & SPP) | spie;
+        asm!("csrw vsstatus, {}", in(reg) vsstatus);
+
+        // Return to the trap handler of the guest in VS-mode.
+        context.set_sstatus(context.sstatus() | SPP);
+        context.set_sepc(vstvec::read().bits() & !0b11);
     }
 }
 
