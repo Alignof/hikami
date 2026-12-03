@@ -79,6 +79,7 @@ pub extern "C" fn hstart(hart_id: usize, dtb_addr: usize) -> ! {
     }
     if has_extension(&device_tree, hart_id, "zicbom") {
         henvcfg::set_cbcfe();
+        henvcfg::set_cbie();
     }
 
     if has_extension(&device_tree, hart_id, "smstateen") {

@@ -381,6 +381,18 @@ pub mod henvcfg {
         }
     }
 
+    /// set CBIE (5:4 bit) to 0b11: `cbo.inval` invalidates the cache block.
+    pub fn set_cbie() {
+        unsafe {
+            core::arch::asm!(
+                "
+                csrs henvcfg, {bits}
+                ",
+                bits = in(reg) 0b11u64 << 4
+            );
+        }
+    }
+
     /// set CBCFE (6 bit)
     pub fn set_cbcfe() {
         unsafe {
