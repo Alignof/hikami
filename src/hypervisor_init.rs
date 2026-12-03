@@ -17,7 +17,7 @@ use hikami_core::{HYPERVISOR, Hypervisor};
 
 use core::arch::asm;
 
-use riscv::register::{sepc, sie, sscratch, sstatus, sstatus::FS, stvec};
+use riscv::register::{sepc, sie, sscratch, sstatus, sstatus::FS, sstatus::VS, stvec};
 
 /// Entry point to HS-mode.
 #[inline(never)]
@@ -169,6 +169,9 @@ fn vsmode_setup(hart_id: usize, dtb_addr: HostPhysicalAddress, device_tree: fdt:
         sstatus::set_spp(sstatus::SPP::Supervisor);
         // sstatus.fs = 1
         sstatus::set_fs(FS::Initial);
+        // sstatus.vs = 1: the guest uses vector instructions while V = 1 only when
+        // both vsstatus.VS and sstatus.VS are not Off.
+        sstatus::set_vs(VS::Initial);
 
         // hstatus.spv = 1 (enable V bit when sret executed)
         hstatus::set_spv();
