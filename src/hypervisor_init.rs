@@ -68,6 +68,9 @@ pub extern "C" fn hstart(hart_id: usize, dtb_addr: usize) -> ! {
     if has_extension(&device_tree, hart_id, "sstc") {
         henvcfg::set_stce();
     }
+    if has_extension(&device_tree, hart_id, "svpbmt") {
+        henvcfg::set_pbmte();
+    }
     if has_extension(&device_tree, hart_id, "ssccfg") {
         henvcfg::set_cde();
     }

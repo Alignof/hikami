@@ -345,6 +345,18 @@ pub mod henvcfg {
         }
     }
 
+    /// set PBMTE (62 bit)
+    pub fn set_pbmte() {
+        unsafe {
+            core::arch::asm!(
+                "
+                csrs henvcfg, {bits}
+                ",
+                bits = in(reg) 1u64 << 62
+            );
+        }
+    }
+
     /// set CDE (60 bit)
     pub fn set_cde() {
         unsafe {
